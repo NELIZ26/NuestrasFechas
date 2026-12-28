@@ -24,6 +24,7 @@ const status = ref("");
 const statusKind = ref("");
 const peer = shallowRef(null);
 const connection = shallowRef(null);
+let connectionTimeout = null;
 const activeActivityId = ref("movie");
 const memories = [
   { id: "photo-one", url: photoOne, alt: "Un momento especial juntos" },
@@ -156,6 +157,10 @@ function startDate() {
 function attachConnection(dataConnection) {
   connection.value = dataConnection;
   dataConnection.on("open", () => {
+    if (connectionTimeout) {
+      window.clearTimeout(connectionTimeout);
+      connectionTimeout = null;
+    }
     connected.value = true;
     dataConnection.send({ type: "HELLO", name: safeName(name.value) });
     startDate();
@@ -175,12 +180,30 @@ function attachConnection(dataConnection) {
     if (isHost.value && message.type === "ACTION" && applyAction(message.action, 1)) sendSnapshot();
   });
   dataConnection.on("close", () => {
+    if (connectionTimeout) {
+      window.clearTimeout(connectionTimeout);
+      connectionTimeout = null;
+    }
     connected.value = false;
     setStatus("Se perdió la conexión con la sala. Si fue un accidente, vuelve a unirte con el mismo código.", "error");
   });
   dataConnection.on("error", () => {
     setStatus("La conexión tuvo un problema. Comprueben el internet de ambos.", "error");
   });
+}
+
+function peerOptions() {
+  return {
+    pingInterval: 5000,
+    config: {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" }
+      ],
+      iceCandidatePoolSize: 4
+    }
+  };
 }
 
 function createRoom() {
@@ -190,7 +213,7 @@ function createRoom() {
   roomCode.value = String(Math.floor(100000 + Math.random() * 900000));
   loading.value = true;
   setStatus("Preparando su sala…");
-  const newPeer = new Peer(`nuestras-fechas-${roomCode.value}`);
+  const newPeer = new Peer(`nuestras-fechas-${roomCode.value}`, peerOptions());
   peer.value = newPeer;
   newPeer.on("open", () => {
     loading.value = false;
@@ -203,6 +226,12 @@ function createRoom() {
       return;
     }
     attachConnection(dataConnection);
+  });
+  newPeer.on("disconnected", () => {
+    if (!newPeer.destroyed) {
+      setStatus("Reconectando con el servicio de la sala…", "error");
+      newPeer.reconnect();
+    }
   });
   newPeer.on("error", (error) => {
     loading.value = false;
@@ -226,16 +255,34 @@ function joinRoom() {
   name.value = safeName(name.value);
   loading.value = true;
   setStatus("Buscando su sala…");
-  const newPeer = new Peer();
+  const newPeer = new Peer(undefined, peerOptions());
   peer.value = newPeer;
   newPeer.on("open", () => {
     const dataConnection = newPeer.connect(`nuestras-fechas-${code}`, { reliable: true });
     attachConnection(dataConnection);
     dataConnection.on("open", () => { loading.value = false; });
+    connectionTimeout = window.setTimeout(() => {
+      if (!dataConnection.open) {
+        loading.value = false;
+        setStatus("La sala no respondió. Confirma que el código sea correcto y que ambos tengan internet.", "error");
+        dataConnection.close();
+        newPeer.destroy();
+        peer.value = null;
+      }
+    }, 20000);
   });
-  newPeer.on("error", () => {
+  newPeer.on("disconnected", () => {
+    if (!newPeer.destroyed) newPeer.reconnect();
+  });
+  newPeer.on("error", (error) => {
+    if (connectionTimeout) {
+      window.clearTimeout(connectionTimeout);
+      connectionTimeout = null;
+    }
     loading.value = false;
-    setStatus("No encontré esa sala. Revisa el código y confirma que la otra persona siga conectada.", "error");
+    setStatus(error.type === "peer-unavailable"
+      ? "Ese código todavía no corresponde a una sala disponible. Revisa el número y confirma que el creador siga esperando."
+      : "No encontré esa sala. Revisa el código y confirma que la otra persona siga conectada.", "error");
     newPeer.destroy();
     peer.value = null;
   });
@@ -268,6 +315,7 @@ async function copyCode() {
 }
 
 onBeforeUnmount(() => {
+  if (connectionTimeout) window.clearTimeout(connectionTimeout);
   connection.value?.close();
   peer.value?.destroy();
 });
