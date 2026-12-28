@@ -32,6 +32,20 @@ La carga de fotos usa OAuth de Google y el permiso limitado `drive.file`. No se 
 
 Las fotos subidas permanecen privadas en Drive y solo las pueden abrir cuentas con acceso a esa carpeta. Las tres fotos optimizadas de `src/assets/memories/` sí forman parte del sitio público; retíralas antes de publicar si cambia el consentimiento. Los originales en `img/` se quedan localmente y están excluidos de Git.
 
+### Cámara en iPhone
+
+El botón `Tomar una foto` usa `<input capture="environment">`. Al tocarlo, iOS abre la cámara trasera y pide permiso solo si el navegador todavía no lo tiene. Esta petición no ocurre desde JavaScript ni desde GitHub: la controla iOS al abrir la cámara. El sitio debe estar cargado por HTTPS, como ocurre en GitHub Pages.
+
+Una foto puede verse primero en la app, pero no entra en Drive hasta tocar `Guardar foto en Drive`. Antes de subirla, el usuario debe autorizar Google y elegir la carpeta compartida.
+
+### Flujo diario
+
+1. Autorizar Google Drive con la cuenta propietaria de la carpeta.
+2. Elegir la carpeta compartida.
+3. Tocar `Tomar una foto` o `Elegir de Fotos`.
+4. Revisar la vista previa.
+5. Tocar `Guardar foto en Drive`.
+
 ## GitHub Pages
 
 El workflow `.github/workflows/deploy.yml` compila Vue y publica `dist` en cada push a `main`. En el repositorio, selecciona `Settings → Pages → Build and deployment → GitHub Actions`.
